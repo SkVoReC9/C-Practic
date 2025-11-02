@@ -14,7 +14,7 @@ int main() {
     proc_arr = update_process_list(proc_count);
     std::vector<MemoryRegionData> region_infos;
 
-    std::cout<<system("id");
+    std::cout<<system("id")<<std::endl;
 
     if (proc_arr!=nullptr) {
         proc = filter_proc_by_pid(8553,proc_arr,proc_count);
@@ -47,6 +47,8 @@ int main() {
     }
 
     delete[] proc_arr;
+    //Демон для дальнейшей обработки регионов памяти
+    create_daemon_process();
     return 0;
 }
 

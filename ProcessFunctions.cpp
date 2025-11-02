@@ -12,7 +12,15 @@
 #include <mach/mach_vm.h>
 #include <sys/user.h>
 #include <pwd.h>
+#include <unistd.h>      // fork(), setsid(), chdir(), close()
+#include <stdlib.h>
+#include <sys/stat.h>    // umask()
+#include <fcntl.h>
+#include <syslog.h>
+// open(), O_RDWR
 #include "ProcessFunctions.h"
+
+#include <signal.h>
 #ifndef VM_REGION_RECURSE_INFO_COUNT
 #define VM_REGION_RECURSE_INFO_COUNT (sizeof(vm_region_recurse_info_t) / sizeof(natural_t))
 #endif
@@ -204,4 +212,66 @@ void search_in_regions(const std::vector<MemoryRegionData>& regions) {
                       << std::hex << (region.start_address + offset) << std::endl;
         }
     }
+}
+//Обработка сигналов
+void signal_handler(int sig) {
+    if (sig == SIGHUP) {
+        need_update = 1;
+    }else if (sig == SIGTERM) {
+        sigint_status = 1;
+    }
+}
+//Инициализируем обработчик сигналов
+void setup_handler() {
+    struct sigaction action;
+    action.sa_handler = signal_handler;
+    sigemptyset(&action.sa_mask);
+    action.sa_flags = 0;
+
+    sigaction(SIGHUP, &action, NULL);
+    sigaction(SIGTERM, &action, NULL);
+}
+//Создаем демона для дальнейшей работы с обработкой сигналов с прерыванием
+void create_daemon_process() {
+
+    setprogname("my_daemon");
+    std::cout<<"Инициализируем setup_handler для обработки сигналов демона"<<std::endl;
+    setup_handler();
+
+    pid_t pid_of_proc = fork();
+    if (pid_of_proc > 0) {
+        std::cout << "Демон запущен с PID: " << pid_of_proc << std::endl;
+        exit(0);
+    }
+
+    openlog("my_daemon", LOG_PID, LOG_DAEMON);
+    syslog(LOG_INFO, "Демон начинает работу");
+
+    setsid();
+
+    umask(0);
+
+    chdir("/");
+
+    close(STDIN_FILENO);
+    close(STDOUT_FILENO);
+    close(STDERR_FILENO);
+
+    open("/dev/null", O_RDWR);
+    open("/dev/null", O_WRONLY);
+    open("/dev/null", O_RDONLY);
+
+    syslog(LOG_INFO, "Демон перешёл в фоновый режим");
+
+    while (!sigint_status) {
+        if (need_update) {
+            need_update = 0;
+            syslog(LOG_INFO, "Демон %d получил статус SIGHUP", getpid());
+        }
+        syslog(LOG_INFO, "Демон в работе c PID: %d", getpid());
+        for (auto i = 0; i<60 && !sigint_status; i++) {
+            sleep(1);
+        }
+    }
+    syslog(LOG_WARNING,"Демон был уничтожен!");
 }
